@@ -46,19 +46,22 @@ def consultar_serie_bcch(lista_codigos, user, token, obtener_historial=False):
             print(f"🚨 Error técnico en {codigo}: {e}")
     return None
 
-def consultar_fed_fred():
-    """Respaldo directo desde FRED (Federal Reserve Bank of St. Louis) sin API Key"""
-    url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFF"
+def consultar_rango_fed_fred():
+    """Obtiene el rango objetivo oficial de la FED (DFEDTARL - DFEDTARU) desde FRED"""
     try:
-        resp = requests.get(url, timeout=15)
-        if resp.status_code == 200:
-            lineas = [l.strip() for l in resp.text.strip().split("\n") if l.strip()]
-            for linea in reversed(lineas[1:]):
-                partes = linea.split(",")
-                if len(partes) == 2 and partes[1] not in (".", ""):
-                    val = float(partes[1])
-                    print(f"✅ [FRED: DFF] Dato obtenido: {val} (Fecha: {partes[0]})")
-                    return val
+        r_low = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARL", timeout=15)
+        r_high = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFEDTARU", timeout=15)
+        
+        if r_low.status_code == 200 and r_high.status_code == 200:
+            low_validos = [l.split(",") for l in r_low.text.strip().split("\n")[1:] if len(l.split(",")) == 2 and l.split(",")[1].strip() not in (".", "")]
+            high_validos = [l.split(",") for l in r_high.text.strip().split("\n")[1:] if len(l.split(",")) == 2 and l.split(",")[1].strip() not in (".", "")]
+            
+            if low_validos and high_validos:
+                fecha_fed, low_val = low_validos[-1]
+                _, high_val = high_validos[-1]
+                rango_str = f"{float(low_val):.2f}% - {float(high_val):.2f}%"
+                print(f"✅ [FRED: Rango FED] Dato obtenido: {rango_str} (Fecha: {fecha_fed})")
+                return rango_str
     except Exception as e:
         print(f"🚨 Error técnico en FRED: {e}")
     return None
@@ -75,9 +78,8 @@ def obtener_datos():
     codigos_ipc_v12 = ["G073.IPC.V12.2023.M", "F074.IPC.V12.Z.Z.C.M"]
     codigos_pib_usd = ["F032.PIB.FAA.N.USD.2018.Z.Z.0.T"]
     codigos_desempleo = ["F049.DES.TAS.INE9.10.M"]
-    codigos_fed = ["F022.TII.TIN.D001.NO.Z.D", "F022.TPM.TIN.D001.US.Z.D"]
 
-    # 1. Consultas directas al Banco Central
+    # 1. Consultas directas al Banco Central de Chile y FRED
     val_uf = consultar_serie_bcch(codigos_uf, bcch_user, bcch_token)
     val_dolar = consultar_serie_bcch(codigos_dolar, bcch_user, bcch_token)
     val_tpm = consultar_serie_bcch(codigos_tpm, bcch_user, bcch_token)
@@ -85,12 +87,9 @@ def obtener_datos():
     val_inflacion = consultar_serie_bcch(codigos_ipc_v12, bcch_user, bcch_token)
     val_pib = consultar_serie_bcch(codigos_pib_usd, bcch_user, bcch_token)
     val_desempleo = consultar_serie_bcch(codigos_desempleo, bcch_user, bcch_token)
-    val_fed = consultar_serie_bcch(codigos_fed, bcch_user, bcch_token)
+    val_fed = consultar_rango_fed_fred()
 
     # 2. Respaldos automáticos
-    if val_fed is None:
-        val_fed = consultar_fed_fred()
-
     try:
         resp_min = requests.get("https://mindicador.cl/api", timeout=10).json()
     except Exception:
@@ -118,7 +117,7 @@ def obtener_datos():
     uf_str = f"${val_uf:,.0f}".replace(",", ".") if val_uf is not None else "N/D"
     dolar_str = f"${val_dolar:,.2f}".replace(",", ".") if val_dolar is not None else "N/D"
     tpm_str = f"{val_tpm}%" if val_tpm is not None else "N/D"
-    fed_str = f"{val_fed:.2f}%" if val_fed is not None else "N/D"
+    fed_str = val_fed if val_fed is not None else "N/D"
     ipc_str = f"{val_ipc}%" if val_ipc is not None else "N/D"
     inflacion_str = f"{val_inflacion}%" if val_inflacion is not None else "N/D"
     desempleo_str = f"{val_desempleo}%" if val_desempleo is not None else "N/D"
